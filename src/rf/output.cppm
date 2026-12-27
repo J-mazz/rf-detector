@@ -4,6 +4,7 @@ module;
 #include <cstdio>
 #ifndef RF_IMPORT_STD
 #include <atomic>
+#include <cstdint>
 #endif
 #include <fcntl.h>
 #include <unistd.h>
@@ -14,12 +15,15 @@ import std;
 import rf.runtime;
 import rf.signal;
 import rf.health;
+import rf.emitters;
 
 export namespace rf::output {
 
 class CsvWriter {
 public:
-    explicit CsvWriter(rf::runtime::StageState& state) noexcept : state_(state) {}
+    // `emitters` must outlive the writer and stay immutable while the sink runs.
+    explicit CsvWriter(rf::runtime::StageState& state, const rf::emitters::Registry* emitters = nullptr) noexcept
+        : state_(state), emitters_(emitters) {}
     ~CsvWriter() noexcept { (void)close(); }
     CsvWriter(const CsvWriter&) = delete;
     CsvWriter& operator=(const CsvWriter&) = delete;
@@ -35,7 +39,7 @@ public:
         // The sink remains isolated from acquisition/DSP; slow storage can
         // still cause explicit event drops and is not a hard real-time guarantee.
         if (std::setvbuf(file_, buffer_, _IOLBF, sizeof(buffer_)) != 0) return fail();
-        if (std::fputs("event_id,segment_id,config_id,first_sample,end_sample,bin_begin,bin_end,frequency_hz,bandwidth_hz,power_db,background_db,excess_db,hw_time_valid,first_hw_time_ns,end_reason,phase\n", file_) < 0)
+        if (std::fputs("event_id,segment_id,config_id,first_sample,end_sample,bin_begin,bin_end,frequency_hz,bandwidth_hz,power_db,background_db,excess_db,hw_time_valid,first_hw_time_ns,end_reason,phase,classes\n", file_) < 0)
             return fail();
         return true;
     }
@@ -55,13 +59,24 @@ private:
     void write(const rf::signal::CandidateEvent& e) noexcept {
         const auto& d = e.detection;
         if (!file_) { (void)fail(); return; }
-        const int result = std::fprintf(file_, "%llu,%llu,%llu,%llu,%llu,%u,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%lld,%u,%u\n",
+        const int result = std::fprintf(file_, "%llu,%llu,%llu,%llu,%llu,%u,%u,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%lld,%u,%u,",
             (unsigned long long)e.event_id, (unsigned long long)d.segment_id, (unsigned long long)e.source_meta.config_id,
             (unsigned long long)d.first_sample, (unsigned long long)d.end_sample, d.bin_begin, d.bin_end,
             e.source_meta.center_frequency_hz + d.center_offset_hz, d.bandwidth_hz, d.energy_db, d.noise_floor_db,
             d.excess_over_background_db, int(d.hw_time_valid), (long long)d.first_hw_time_ns,
             unsigned(d.end_reason), unsigned(d.phase));
-        if (result < 0) (void)fail();
+        if (result < 0) { (void)fail(); return; }
+        // classes: key:posterior pairs, best first, ';'-separated; empty when unlabeled.
+        // Keys are [a-z0-9._-], so the field never needs CSV quoting.
+        const auto& l = e.labels;
+        bool first = true;
+        for (std::uint32_t k = 0; k < l.count && k < rf::signal::MaxEmitterCandidates; ++k) {
+            const auto* c = emitters_ ? emitters_->get(l.candidates[k].class_id) : nullptr;
+            if (!c) continue;
+            if (std::fprintf(file_, "%s%s:%.3f", first ? "" : ";", c->key, double(l.candidates[k].posterior)) < 0) { (void)fail(); return; }
+            first = false;
+        }
+        if (std::fputc('\n', file_) == EOF) (void)fail();
     }
     bool fail() noexcept {
         state_.fatal_error.store(true, std::memory_order_release);
@@ -69,6 +84,7 @@ private:
         return false;
     }
     rf::runtime::StageState& state_;
+    const rf::emitters::Registry* emitters_{nullptr};
     FILE* file_{nullptr};
     char buffer_[65536];
 };

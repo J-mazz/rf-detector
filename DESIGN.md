@@ -6,7 +6,7 @@ Acquisition writes SC16 samples, DSP assembles continuous windows, and a separat
 
 Mock and replay work without hardware. The optional SoapySDR C adapter configures RX channel 0, queries actual settings and native CS16 full scale, and defers stream setup/activation until start(). Caller-owned output buffers do not imply end-to-end zero-copy. Its boundary follows the [official SoapySDR C API](https://pothosware.github.io/SoapySDR/doxygen/latest/Device_8h.html).
 
-There is no police classifier, protocol decoder, radar/laser receiver, GPS join, identity database, feature tensor producer or Orin service in this revision. tensor_valid_hops is always zero. These software tests do not establish a stock WRX antenna's suitability. Receiver coverage, antenna matching and in-car interference need separate measurements.
+There is no protocol decoder, radar/laser receiver, GPS join, identity database, feature tensor producer or Orin service in this revision. Emitter labels come from frequency allocations only (see Emitter classes). tensor_valid_hops is always zero. These software tests do not establish a stock WRX antenna's suitability. Receiver coverage, antenna matching and in-car interference need separate measurements.
 
 ## Stream contract
 
@@ -38,6 +38,14 @@ Each active band has a stable ID with begin, periodic update and end records. Be
 End reason applies only to end phase: quiet, gap, invalid_input or finish. Sample positions include window support and overlap. Event publication time is separate from source metadata. Source hardware time stays unavailable for a segment whose initial anchor lacks it.
 
 The sink borrows an immutable record only for its callback; copy needed fields before returning. Bounded pool/queue overload can lose any phase, and dropped-record counts are explicit. There is no serialized wire ABI for the in-memory structures.
+
+## Emitter classes
+
+`rf.emitters::Registry` holds up to 128 classes, each a stable key, label, tier, family, prior weight and up to eight disjoint half-open frequency ranges. The control plane builds it before workers start, from the built-in pack and any pack files, and it is immutable while they run. Pack loads are transactional: a failing line restores the registry to its state before that file. Class ids are registration indices, valid for one run; keys are the stable names for output and for a future inference backend's label set.
+
+The DSP thread labels each event as it fills the event slot, so the sink reads an immutable record and rf.dsp stays unaware of classes. Matching is allocation-free: for the event band [f_c − B/2, f_c + B/2), each class scores prior_weight × overlap_hz / allocated_hz, and the best four are kept with posteriors normalized over every matching class. Ties prefer the higher tier, then registration order. A zero-width band is matched as a point. Because default bands are four FFT bins wide, B reflects detector tiling rather than occupied signal bandwidth, so classes have no bandwidth constraint yet.
+
+The model assumes the source is a registered class with uniform occupancy across its allocation. It has no mass for unregistered sources and uses no modulation, duty-cycle or location evidence. It explains where energy sits in the band plan; it does not establish who transmitted. Labeled recordings are needed before the priors or any posterior threshold can be tuned.
 
 ## Ownership and shutdown
 

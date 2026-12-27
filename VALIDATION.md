@@ -1,3 +1,22 @@
+# Emitter-class registry — 2026-12-27
+
+Adds `rf.emitters` (registry, pack parser, built-in law-enforcement-first pack, allocation matcher), labels events in the pipeline, and appends a `classes` CSV column. Detection output is unchanged: `verify_replay.py --reference` against a main-branch build passed with the new column excluded.
+
+Host: Linux x86-64, Ubuntu 24.04, GCC 13.3.0, Clang 18.1.3, CMake 3.28.3 / Ninja 1.11.1. GCC 16 and ARM64 were not available on this host.
+
+| Check | Result |
+|---|---|
+| GCC 13 portable bodies (`verify_portable.py`), all 12 unit executables including `test_emitters` | PASS, no warnings |
+| CLI scripts on the GCC 13 build: replay, runtime, observability, cli (157 cases), emitters | PASS |
+| GCC 13 ASan + UBSan portable: 12 unit executables; replay, emitters and cli scripts | PASS (LeakSanitizer off) |
+| GCC 13 TSan portable: test_memory, test_pipeline | PASS |
+| Clang 18 CMake module build (header fallback, no `import std`): rfdet and 11 unit executables; emitters and replay scripts on that rfdet | PASS |
+| Clang 18 CMake `test_pipeline` link | FAIL, pre-existing on main: duplicate vtable for `rf::acquire::SDRSource@rf.acquire` |
+
+Not run here: the canonical GCC 16 C++26 `import std` build (`build.sh`), `scripts/verify_soapy_stub.py --native`, NEON parity, and any Pi 5 or Orin build. Run those before merging.
+
+---
+
 # Test coverage expansion — 2026-09-08
 
 The follow-up [complexity assessment](docs/quality/complexity.md) records 34 completed CodeScene reviews (32 scored files), a separately labeled local CCN inventory, and parser/scoring limitations. CodeScene reports CC 60 for `main`, 42 for detector initialization, and 41 for detector analysis; `dsp.cppm` has Code Health 4.05/10. Coverage percentages below do not imply low cyclomatic complexity.

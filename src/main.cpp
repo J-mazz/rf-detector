@@ -24,6 +24,7 @@ import rf.pipeline;
 import rf.signal;
 import rf.health;
 import rf.output;
+import rf.emitters;
 #ifdef RF_WITH_SOAPY
 import rf.soapy;
 #endif
@@ -46,9 +47,13 @@ void usage(){
         "  --read-size N        maximum replay read size, 1..131072\n"
         "  --fft N              power of two, 256..65536; hop is N/2\n"
         "  --threshold DB       start threshold above local background\n"
+        "  --emitters PATH      add an emitter class pack (repeatable)\n"
+        "  --no-default-emitters  start from an empty registry instead of the built-in pack\n"
+        "  --list-emitters      print the configured registry in pack format and exit\n"
         "  --help\n"
         "Raw files contain little-endian interleaved signed int16 I,Q pairs.\n"
-        "Frequency intervals are RF observations; no vehicle classifier is included.");
+        "Emitter classes rank frequency allocations an event overlaps; they do not\n"
+        "identify a transmitter.");
 }
 bool number(const char* text,double& out){char* end=nullptr;errno=0;out=std::strtod(text,&end);return end!=text && *end=='\0' && errno==0 && std::isfinite(out);}
 void* acquisition(void* p){static_cast<rf::pipeline::PipelineSystem*>(p)->run_acquisition();return nullptr;}
@@ -60,16 +65,24 @@ int main(int argc,char** argv){
     bool locked=true,realtime=true,seconds_set=false;double seconds=3;std::size_t read_size=131072;
     std::uint64_t status_ms=250,stall_ms=1000;
     rf::acquire::ReceiverConfig rc{800e6,30.72e6,30e6,40,0};rf::pipeline::PipelineConfig pc;
+    bool default_emitters=true,list_emitters=false;
+    constexpr int MaxPacks=16;const char* packs[MaxPacks];int pack_count=0;
     for(int i=1;i<argc;++i){
         const char* arg=argv[i];
         if(std::strcmp(arg,"--help")==0){usage();return 0;}
         if(std::strcmp(arg,"--no-lock")==0){locked=false;continue;}
         if(std::strcmp(arg,"--unpaced")==0){realtime=false;continue;}
+        if(std::strcmp(arg,"--no-default-emitters")==0){default_emitters=false;continue;}
+        if(std::strcmp(arg,"--list-emitters")==0){list_emitters=true;continue;}
         if(i+1>=argc){std::fprintf(stderr,"missing value for %s\n",arg);return 2;}
         const char* value=argv[++i];
         if(std::strcmp(arg,"--input")==0){input=value;continue;}
         if(std::strcmp(arg,"--device")==0){device=value;continue;}
         if(std::strcmp(arg,"--events")==0){events_path=value;continue;}
+        if(std::strcmp(arg,"--emitters")==0){
+            if(pack_count>=MaxPacks){std::fprintf(stderr,"at most %d --emitters packs\n",MaxPacks);return 2;}
+            packs[pack_count++]=value;continue;
+        }
         double v;if(!number(value,v)){std::fprintf(stderr,"invalid numeric value for %s\n",arg);return 2;}
         if(std::strcmp(arg,"--seconds")==0){if(v<0)return 2;seconds=v;seconds_set=true;}
         else if(std::strcmp(arg,"--status-ms")==0 || std::strcmp(arg,"--stall-ms")==0){
@@ -86,6 +99,22 @@ int main(int argc,char** argv){
         else if(std::strcmp(arg,"--read-size")==0){if(v<1 || v>131072 || std::floor(v)!=v)return 2;read_size=static_cast<std::size_t>(v);}
         else if(std::strcmp(arg,"--fft")==0){if(v<256 || v>65536 || std::floor(v)!=v)return 2;pc.detector.fft_size=static_cast<std::size_t>(v);pc.detector.hop=pc.detector.fft_size/2;}
         else{std::fprintf(stderr,"unknown option: %s\n",arg);return 2;}
+    }
+    // Registry: built once here, immutable after the workers start.
+    static rf::emitters::Registry emitters;
+    {
+        std::uint32_t line=0;
+        if(default_emitters){
+            const auto err=rf::emitters::load_default_pack(emitters,&line);
+            if(err!=rf::emitters::RegistryError::none){std::fprintf(stderr,"built-in emitter pack line %u: %s\n",line,rf::emitters::name(err));return 2;}
+        }
+        for(int k=0;k<pack_count;++k){
+            const auto err=rf::emitters::load_file(emitters,packs[k],&line);
+            if(err==rf::emitters::RegistryError::io_error){std::fprintf(stderr,"emitter pack %s: %s\n",packs[k],line?"read error":std::strerror(errno));return 2;}
+            if(err!=rf::emitters::RegistryError::none){std::fprintf(stderr,"emitter pack %s line %u: %s\n",packs[k],line,rf::emitters::name(err));return 2;}
+        }
+        if(list_emitters)return rf::emitters::write_pack(stdout,emitters)?0:1;
+        pc.emitters=emitters.size()?&emitters:nullptr;
     }
     if(input && device){std::fputs("choose either --input or --device\n",stderr);return 2;}
 #ifndef RF_WITH_SOAPY
@@ -104,7 +133,7 @@ int main(int argc,char** argv){
 #endif
         return 2;
     }
-    rf::runtime::StageState state;rf::output::CsvWriter csv(state);
+    rf::runtime::StageState state;rf::output::CsvWriter csv(state,pc.emitters);
     if(events_path){
         if(!csv.open(events_path)){std::perror("events output (must be a new file)");return 2;}
         pc.sink=rf::output::CsvWriter::callback;pc.sink_context=&csv;

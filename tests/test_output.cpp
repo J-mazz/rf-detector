@@ -17,6 +17,7 @@ import rf.output;
 import rf.runtime;
 import rf.signal;
 import rf.health;
+import rf.emitters;
 
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr,"failed: %s:%d %s\n",__FILE__,__LINE__,#c); std::exit(1); } } while (0)
 
@@ -48,7 +49,7 @@ int main() {
     char directory[]="/tmp/rf-output-XXXXXX"; CHECK(::mkdtemp(directory));
     const auto path=std::string(directory)+"/events.csv";
     rf::runtime::StageState state;
-    const std::string header="event_id,segment_id,config_id,first_sample,end_sample,bin_begin,bin_end,frequency_hz,bandwidth_hz,power_db,background_db,excess_db,hw_time_valid,first_hw_time_ns,end_reason,phase\n";
+    const std::string header="event_id,segment_id,config_id,first_sample,end_sample,bin_begin,bin_end,frequency_hz,bandwidth_hz,power_db,background_db,excess_db,hw_time_valid,first_hw_time_ns,end_reason,phase,classes\n";
     auto event=rf::signal::CandidateEvent{};
     event.event_id=18446744073709551615ull; event.source_meta.config_id=9;
     event.source_meta.center_frequency_hz=915000000;
@@ -63,13 +64,31 @@ int main() {
         CHECK(contents(path.c_str())==header); // visible before close
         errno=0; CHECK(!writer.open(path.c_str()) && errno==EBUSY);
         rf::output::CsvWriter::callback(event,&writer);
-        CHECK(contents(path.c_str())==header+"18446744073709551615,7,9,100,356,150,154,914999874.500,250.000,-20.250,-40.500,20.250,1,-123,1,1\n");
+        CHECK(contents(path.c_str())==header+"18446744073709551615,7,9,100,356,150,154,914999874.500,250.000,-20.250,-40.500,20.250,1,-123,1,1,\n");
         CHECK(writer.close() && writer.close());
         const auto saved=contents(path.c_str());
         CHECK(!writer.open(path.c_str()) && errno==EEXIST);
         CHECK(contents(path.c_str())==saved);
         CHECK(!writer.open((std::string(directory)+"/missing/file").c_str()));
         CHECK(!state.fatal_error && !state.stopping());
+    }
+    CHECK(::unlink(path.c_str())==0);
+    {
+        // Labeled row: key:posterior pairs, best first; ids unknown to the registry are skipped.
+        rf::emitters::Registry registry;
+        CHECK(rf::emitters::load_text(registry,"a.one primary other 1 1:2 One\nb.two secondary other 1 3:4 Two\n")==rf::emitters::RegistryError::none);
+        auto labeled=event; labeled.labels=rf::signal::EmitterLabels::zero(); labeled.labels.count=3;
+        labeled.labels.candidates[0]={1,{0,0},0.75f}; labeled.labels.candidates[1]={0,{0,0},0.2f};
+        labeled.labels.candidates[2]={rf::signal::NoEmitterClass,{0,0},0.05f};
+        rf::output::CsvWriter writer(state,&registry); CHECK(writer.open(path.c_str()));
+        rf::output::CsvWriter::callback(labeled,&writer);
+        CHECK(contents(path.c_str())==header+"18446744073709551615,7,9,100,356,150,154,914999874.500,250.000,-20.250,-40.500,20.250,1,-123,1,1,b.two:0.750;a.one:0.200\n");
+        // Without a registry the field stays empty even when labels are present.
+        CHECK(writer.close()); CHECK(::unlink(path.c_str())==0);
+        rf::output::CsvWriter bare(state); CHECK(bare.open(path.c_str()));
+        rf::output::CsvWriter::callback(labeled,&bare);
+        CHECK(contents(path.c_str())==header+"18446744073709551615,7,9,100,356,150,154,914999874.500,250.000,-20.250,-40.500,20.250,1,-123,1,1,\n");
+        CHECK(bare.close()); CHECK(!state.fatal_error);
     }
     CHECK(::unlink(path.c_str())==0);
     {
