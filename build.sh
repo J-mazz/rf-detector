@@ -69,7 +69,7 @@ else
   FLAGS=(-std=c++23 -fmodules-ts)
 fi
 
-MODULES=(core memory signal emitters runtime health output simd fft dsp acquire pipeline)
+MODULES=(core memory signal runtime health output simd fft dsp acquire pipeline)
 [[ $SOAPY -eq 1 ]] && MODULES+=(soapy)
 OBJS=()
 
@@ -110,7 +110,6 @@ link test_health "$SRC/../tests/test_health.cpp"
 link test_runtime "$SRC/../tests/test_runtime.cpp"
 link test_output "$SRC/../tests/test_output.cpp"
 link test_dsp_boundaries "$SRC/../tests/test_dsp_boundaries.cpp"
-link test_emitters "$SRC/../tests/test_emitters.cpp"
 if [[ $SOAPY -eq 1 ]]; then
   link test_soapy "$SRC/../tests/test_soapy.cpp"
 fi

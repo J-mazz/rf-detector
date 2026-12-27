@@ -42,7 +42,6 @@ target_sources(rf
     src/rf/output.cppm
     src/rf/runtime.cppm
     src/rf/signal.cppm
-    src/rf/emitters.cppm
     src/rf/simd.cppm
     src/rf/fft.cppm
     src/rf/dsp.cppm
@@ -61,14 +60,14 @@ add_executable(rfdet src/main.cpp)
 target_link_libraries(rfdet PRIVATE rf)
 
 enable_testing()
-foreach(t IN ITEMS test_memory test_simd test_pipeline test_fft test_dsp test_acquire test_regression test_health test_runtime test_output test_dsp_boundaries test_emitters)
+foreach(t IN ITEMS test_memory test_simd test_pipeline test_fft test_dsp test_acquire test_regression test_health test_runtime test_output test_dsp_boundaries)
   add_executable(${t} tests/${t}.cpp)
   target_link_libraries(${t} PRIVATE rf)
   add_test(NAME ${t} COMMAND ${t})
 endforeach()
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
-  foreach(check IN ITEMS replay runtime observability emitters)
+  foreach(check IN ITEMS replay runtime observability)
     add_test(NAME cli_${check}
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/verify_${check}.py" "$<TARGET_FILE:rfdet>")
     set_tests_properties(cli_${check} PROPERTIES TIMEOUT 30)

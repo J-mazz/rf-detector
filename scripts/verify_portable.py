@@ -14,7 +14,7 @@ def strip(s):
     s=re.sub(r'^import [^\n]+;[ \t]*$', '', s, flags=re.M)
     return s.replace('export namespace ', 'namespace ')
 parts=['#pragma once\n']
-for name in ['core','memory','signal','emitters','runtime','health','output','simd','fft','dsp','acquire','pipeline']:
+for name in ['core','memory','signal','runtime','health','output','simd','fft','dsp','acquire','pipeline']:
     path=root/'src/rf'/f'{name}.cppm'
     if path.exists(): parts.append(f'#line 1 "{path}"\n'+strip(path.read_text()))
 (out/'rf.hpp').write_text('\n'.join(parts))

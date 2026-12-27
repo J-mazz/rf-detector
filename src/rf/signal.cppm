@@ -126,32 +126,12 @@ struct EventTensor {
 static_assert(rf::core::OverwriteRecord<EventTensor>);
 static_assert(sizeof(EventTensor) == SpectrogramBins * SpectrogramHops);
 
-// Emitter-class candidates for one event (see rf.emitters). class_id indexes
-// the run's immutable registry; posterior is conditional on the source being
-// one of the registered classes, NOT a detection or identification probability.
-inline constexpr std::size_t MaxEmitterCandidates = 4;
-inline constexpr std::uint16_t NoEmitterClass = 0xFFFF;
-struct EmitterCandidate {
-    std::uint16_t class_id;
-    std::uint8_t  reserved[2];
-    float         posterior;
-};
-static_assert(rf::core::OverwriteRecord<EmitterCandidate>);
-struct EmitterLabels {
-    EmitterCandidate candidates[MaxEmitterCandidates]; // ranked, best first
-    std::uint32_t    count;            // valid entries in candidates
-    std::uint32_t    matched_classes;  // all classes whose allocation overlapped
-    static constexpr EmitterLabels zero() noexcept { return EmitterLabels{}; }
-};
-static_assert(rf::core::OverwriteRecord<EmitterLabels>);
-
 struct CandidateEvent {
     std::uint64_t     event_id;
     TimestampNs       timestamp_ns; // event publication, not sample time
     WallNs            wall_ns;       // event publication wall time
     CaptureMetadata   source_meta;
     SpectralCandidate detection;
-    EmitterLabels     labels;        // count==0 when no registry is configured
     TensorQuant       quant;
     std::uint32_t     tensor_valid_hops;   // rows of `tensor` actually written
     EventTensor       tensor;

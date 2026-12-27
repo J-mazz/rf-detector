@@ -20,7 +20,6 @@ import rf.signal;
 import rf.simd;
 import rf.dsp;
 import rf.acquire;
-import rf.emitters;
 export namespace rf::pipeline {
 using rf::core::InvalidSlot;using rf::core::SlotIndex;
 struct Topology {
@@ -33,8 +32,6 @@ struct PipelineConfig {
     std::uint32_t read_timeout_us=100000,max_consecutive_failures=8;
     rf::dsp::DetectorConfig detector{};
     SinkCallback sink=nullptr;void* sink_context=nullptr;
-    // Immutable while workers run; nullptr leaves every event unlabeled.
-    const rf::emitters::Registry* emitters=nullptr;
 };
 inline constexpr PipelineConfig DefaultPipelineConfig{};
 struct Backoff {
@@ -190,8 +187,6 @@ private:
         if(held_event_==InvalidSlot){state_.event_pool_exhausted.add();state_.events_dropped.add();return;}
         auto* e=events_.slot(held_event_);e->event_id=c.event_id;e->timestamp_ns=rf::core::monotonic_now_ns();e->wall_ns=rf::core::wall_now_ns();
         e->source_meta=m;e->detection=c;e->quant=rf::signal::TensorQuant{0,0,{0,0,0}};e->tensor_valid_hops=0;
-        if(cfg_.emitters){const auto band=rf::emitters::event_band(c,m);e->labels=cfg_.emitters->classify(band.begin_hz,band.end_hz);}
-        else{e->labels=rf::signal::EmitterLabels::zero();for(auto& k:e->labels.candidates)k.class_id=rf::signal::NoEmitterClass;}
         // No tensor is claimed valid until a feature extractor writes it.
         if(!event_queue_.try_push(held_event_)){state_.event_backpressure.add();state_.events_dropped.add();return;}
         state_.events_emitted.add();held_event_=InvalidSlot;
