@@ -2,7 +2,7 @@
 
 Option 2 implements continuous FFT analysis, frequency-band events, raw SC16 replay, and an optional SoapySDR receiver. It retains the C++ module layout, fixed pools and SPSC queues.
 
-This revision observes elevated RF energy. It does not identify police vehicles, decode radio protocols, or establish that a road is clear. The previous design's vehicle classification and fingerprinting claims are not implemented or validated.
+This revision observes elevated RF energy and labels each event with the emitter classes whose frequency allocations it overlaps. The built-in class pack puts law enforcement and public safety allocations first, then other road emitters, and further packs load from text files. A label says where the energy sits in the band plan, not who transmitted it: rfdet does not identify police vehicles, decode radio protocols, or establish that a road is clear. Signal fingerprinting and learned classification are not implemented or validated.
 
 ## Build and run
 
@@ -42,7 +42,7 @@ ctest --test-dir build-cmake --output-on-failure
 
 ## Verification
 
-The canonical build produces eleven test executables, plus test_soapy when enabled. CTest registers those eleven, four Python CLI checks, and a hardware-free Soapy C API shim check when Python is available (16 checks total). Run each test executable and require exit status zero. For the GCC 16 build above:
+The canonical build produces twelve test executables, plus test_soapy when enabled. CTest registers those twelve, five Python CLI checks, and a hardware-free Soapy C API shim check when Python is available (18 checks total). Run each test executable and require exit status zero. For the GCC 16 build above:
 
 ```sh
 for test in build-gcc16/test_*; do "$test" || exit; done
@@ -50,6 +50,7 @@ python3 scripts/verify_replay.py build-gcc16/rfdet
 python3 scripts/verify_runtime.py build-gcc16/rfdet
 python3 scripts/verify_observability.py build-gcc16/rfdet
 python3 scripts/verify_cli.py build-gcc16/rfdet
+python3 scripts/verify_emitters.py build-gcc16/rfdet
 python3 scripts/verify_soapy_stub.py --native # GCC >=16, actual modules with test-only API shim
 ```
 
@@ -85,6 +86,20 @@ Sample and shifted-bin intervals are half-open. Sample positions describe suppor
 
 Adjacent fixed-width bands can emit separate IDs for one signal. DetectorConfig::ranges selects up to 16 shifted-bin masks. Intersecting bands are selected whole; background references still use all usable spectrum. Masks are currently a C++ configuration option.
 
+The last column, `classes`, holds up to four `key:posterior` pairs, best first and separated by `;`, for example `le.lmr.700:1.000`. It is empty when no class allocation overlaps the event or the registry is empty. The posterior is conditional: it assumes the source is one of the registered classes and that each class's emitters are spread evenly across its allocation, so it is a ranking aid, not a probability that such a transmitter is present. Posteriors normalize over every matching class, so a truncated list can sum below one.
+
+## Emitter classes
+
+```sh
+./build/rfdet --list-emitters                       # built-in pack, in pack format
+./build/rfdet --emitters site.pack --events out.csv  # add classes (repeatable, up to 16 packs)
+./build/rfdet --no-default-emitters --emitters only.pack --events out.csv
+```
+
+A pack has one class per line: `key tier family prior_weight ranges label`. Keys use `[a-z0-9._-]` and must be unique across all loaded packs. Tier is `primary`, `secondary` or `background`; family names are listed in `src/rf/emitters.cppm`. Ranges are comma-separated half-open `begin:end` pairs in Hz with optional `k`, `M` or `G` suffixes, e.g. `769M:775M,799M:805M`. The label is the rest of the line; `#` starts a comment line. A pack that fails to parse is rolled back whole and rfdet exits with status 2, naming the file and line.
+
+The built-in pack follows United States allocations. Primary classes (`le.*`) cover VHF low and high band, federal UHF, UHF and T-band land mobile, FirstNet band 14, 700 and 800 MHz public safety, 4.9 GHz public safety broadband, and X, K and Ka traffic radar. Secondary classes cover cellular, key fob and tire-pressure, ISM, C-V2X and GNSS bands; background classes cover broadcast, aviation, marine, NOAA weather, amateur and FRS/GMRS. Prior weights (1, 0.5, 0.25 by tier) are untuned placeholders. The radar and 4.9 GHz classes need a receive front end that reaches those bands; the stock SDR path does not, and traffic lidar is optical, so no RF class covers it.
+
 Event overload can drop any record phase. Check dropped_events and tolerate incomplete lifecycles. CSV uses line buffering: each complete header/event row leaves the stdio buffer during its write. This makes records visible to file tailers without waiting for shutdown, but does not guarantee storage latency or disk durability. Write/close failures request stop and produce a nonzero exit. The final summary reports actual admitted/processed/discarded samples, unknown gaps, analysis windows and ownership violations.
 
 ## Live health and bounded mock runs
@@ -118,4 +133,4 @@ The JSON report includes the executable SHA-256, actual input and processing rat
 
 ## Layout
 
-src/rf/health.cppm interprets live telemetry; output.cppm owns CSV serialization; fft.cppm contains the precomputed FFT; dsp.cppm assembles continuous windows; acquire.cppm supplies mock/replay; soapy.cppm wraps the optional device API; pipeline.cppm owns the worker pipeline. [DESIGN.md](DESIGN.md) defines the contracts.
+src/rf/emitters.cppm holds the emitter-class registry, pack parser and default pack; src/rf/health.cppm interprets live telemetry; output.cppm owns CSV serialization; fft.cppm contains the precomputed FFT; dsp.cppm assembles continuous windows; acquire.cppm supplies mock/replay; soapy.cppm wraps the optional device API; pipeline.cppm owns the worker pipeline. [DESIGN.md](DESIGN.md) defines the contracts.

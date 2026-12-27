@@ -53,7 +53,9 @@ with tempfile.TemporaryDirectory(prefix='rf-replay-check-') as tmp:
                         '--events', str(reference_output)], capture_output=True, check=True, timeout=60)
         with reference_output.open() as f:
             reference_rows = list(csv.DictReader(f))
-        assert records[0] == reference_rows, 'CSV observations differ from reference binary'
+        # A reference built before emitter labels has no classes column; compare the rest.
+        strip = lambda rows: [{k: v for k, v in row.items() if k != 'classes'} for row in rows]
+        assert strip(records[0]) == strip(reference_rows), 'CSV observations differ from reference binary'
         print('reference binary event equivalence: PASS')
     malformed = root/'malformed.sc16'
     malformed.write_bytes(b'123')
